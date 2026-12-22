@@ -1,0 +1,82 @@
+﻿<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QueueDesk | Requests</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#192c36;font:16px/1.48 system-ui}header{background:#122b36;color:white;padding:18px 5vw;display:flex;align-items:center;gap:16px;flex-wrap:wrap}header strong{font-size:23px;letter-spacing:-1px;margin-right:auto}strong span{color:#71dfba}main{max-width:1250px;margin:4vh auto;padding:0 4vw}section,dialog{border:1px solid #d6e0e3;border-radius:14px;background:white;padding:24px;min-width:0}#signin,dialog{width:min(440px,92vw);margin:8vh auto}dialog::backdrop{background:#0f232f80}
+h1,h2,p{margin:0 0 14px}small,time{font-size:13px;color:#526a74}input,button,select,textarea{font:inherit;min-height:44px;padding:9px 14px;border:1px solid #beccd0;border-radius:8px;color:inherit;background:white;max-width:100%}input,textarea,form select{width:100%;display:block;margin:4px 0 14px}button{cursor:pointer;background:#086750;color:white;border:0;font-weight:600}button:hover{background:#06503f}button:disabled{opacity:.4;cursor:default}.quiet{background:#e9f0f2;color:#24424d}.quiet:hover{background:#d6e6eb}#columns{display:grid;grid-template-columns: minmax(300px,2fr) 3fr;gap:18px;align-items:start}.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:15px}.ticket{display:block;background:white;color:#152f3a;text-align:left;width:100%;padding:15px 8px;border-radius:0;border-top:1px solid #dbe4e9;overflow-wrap:anywhere}.ticket:hover,.ticket.chosen{background:#e7f6f0}small{display:block;font-weight:400}.late,#error{color:#aa321c}#error:empty{display:none}article{border-left:3px solid #b6ded2;padding:4px 14px;margin:22px 0}article p{white-space:pre-wrap;margin:8px 0}#thread{overflow-wrap:anywhere}a{color:#006349} [hidden]{display:none!important}@media(max-width:760px){#columns{grid-template-columns:1fr}section{padding:16px}#rows{max-height:40vh;overflow:auto}}
+</style>
+<header><strong>Queue<span>Desk</span></strong><span id="who"></span><button hidden id="invite" class="quiet">Add account</button><button id="out" hidden>Sign out</button></header>
+<main><p role="alert" id="error"></p>
+<section id="signin"><h1>Sign in</h1><form id="login"><label>Username<input name="name" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><button>Open queue</button></form></section>
+<div id="workspace" hidden><div class="row"><h1 style="margin:0 auto 0 0">Requests</h1><button id="export" class="quiet">Export snapshot</button><button id="new">New request</button></div>
+<div id="columns"><section>
+<input id="search" type="search" placeholder="Search title or ID" aria-label="Search title or ID">
+<div class="row"><select id="filter" aria-label="Status"><option value="">All states</option><option>open</option><option>active</option><option>resolved</option></select><label><input style="display:inline;width:auto;min-height:0" type="checkbox" id="late"> Overdue</label></div>
+<div id="rows"></div><div class="row"><button class="quiet" id="prev">Previous</button><span id="page"></span><button class="quiet" id="next">Next</button></div>
+</section><section id="thread">Choose a request to see its conversation.</section></div></div></main>
+<dialog id="modal"><form id="create"><h2>New request</h2><label>Title<input name="title" required maxlength="180"></label><label>What happened?<textarea name="description" required maxlength="3000"></textarea></label><label>Priority<select name="priority"><option>normal</option><option>urgent</option><option>low</option></select></label><button>Submit request</button></form>
+<form id="account"><h2>Add account</h2><label>Username<input name="name" required pattern="[a-z0-9._\-]{3,40}" placeholder="Lowercase, 3–40 characters"></label><label>Password<input name="password" type="password" autocomplete="new-password" minlength="12" required></label><label>Role<select name="role"><option>customer</option><option>agent</option><option>manager</option></select></label><button>Create account</button></form><p id="problem" role="alert"></p><button class="quiet" onclick="document.querySelector('dialog').close()">Cancel</button></dialog>
+<script>
+const $=id=>document.getElementById(id), el=(tag,text,cls='')=>Object.assign(document.createElement(tag),{textContent:text,className:cls});
+let user,page=1,selected,seq=0,view=0;
+function error(e){$($('modal').open?'problem':'error').textContent=e.message}
+window.onunhandledrejection=e=>error(e.reason);
+async function api(path,data,method='POST'){
+ $('error').textContent='';$('problem').textContent='';
+ const r=await fetch(path,data?{method,headers:{'content-type':'application/json','X-Desk':'1'},body:JSON.stringify(data)}:{});
+ const out=await r.json();
+ if(r.status===401 && path!='/login'){show(null);throw Error("Please sign in.")}
+ if(!r.ok)throw Error(typeof out.detail==='string'?out.detail:'Please check your input.');
+ return out
+}
+function show(u){
+ user=u; $('signin').hidden=!!u;$('workspace').hidden=$('out').hidden=!u;$('invite').hidden=u?.role!=='manager';$('who').textContent=u?u.name+' · '+u.role:'';
+ if(!u){$('modal').close();$('rows').replaceChildren();$('thread').textContent='Choose a request.';selected=null;view++;seq++}
+ else load(true)
+}
+for(const id of ['login','account','create'])$(id).onsubmit=async e=>{
+ e.preventDefault();const f=e.target;
+ const out=await api({login:'/login',account:'/accounts',create:'/tickets'}[id],Object.fromEntries(new FormData(f)));
+ f.reset();$('modal').close();
+ if(id==='login')show(out);
+ if(id==='account')$('error').textContent='Account created for '+out.name;
+ if(id==='create'){$('search').value=$('filter').value='';$('late').checked=false;await load(true);openTicket(out.id)}
+};
+$('out').onclick=async()=>{await api('/logout',{});location.reload()};
+function modal(create){$('problem').textContent='';$('account').hidden=create;$('create').hidden=!create;$('modal').showModal()}
+$('new').onclick=()=>modal(true);$('invite').onclick=()=>modal(false);
+const due=r=>r.state!=='resolved'&&new Date(r.due)<new Date();
+async function load(reset=false){
+ if(reset)page=1;
+ let params=new URLSearchParams({q:$('search').value,overdue:$('late').checked,page});
+ if($('filter').value)params.set('state',$('filter').value);
+ const token=++seq,res=await api('/tickets?'+params);
+ if(token!==seq)return;
+ $('rows').replaceChildren();$('prev').disabled=page===1;$('next').disabled=!res.more;$('page').textContent=page;
+ if(!res.items.length)$('rows').textContent='No matching requests.';
+ for(const r of res.items){
+ let b=el('button','#'+r.id+'  '+r.title,'ticket'+(r.id===selected?' chosen':''));
+ b.append(el('small',[r.priority,r.state,r.assignee||'unassigned',due(r)?'overdue':''].filter(Boolean).join(' · '),due(r)?'late':''));
+ b.onclick=()=>openTicket(r.id);$('rows').append(b)}
+}
+async function openTicket(id){
+ const v=++view,{ticket:r,events}=await api('/tickets/'+id+'/history');if(v!==view)return;
+ selected=id;const box=$('thread');box.replaceChildren(el('h2','#'+id+' '+r.title),el('small',r.state+' · '+r.priority+' · Due '+new Date(r.due).toLocaleString(),due(r)?'late':''));
+ for(const event of events){const a=el('article','');a.append(el('b',event.actor+' · '+event.state),el('small',new Date(event.at).toLocaleString()),el('p',event.note));box.append(a)}
+ const note=el('textarea','');note.placeholder='Write a reply or explain a change';note.setAttribute('aria-label','Reply');note.maxLength=3000;
+ const area=el('div','','row');box.append(note,area);
+ function action(label,state){let b=el('button',label);b.onclick=async()=>{await api('/tickets/'+id,{state,version:r.version,note:note.value},'PATCH');openTicket(id)};area.append(b)}
+ action('Reply','comment');
+ if(user.role!=='customer'&&r.state==='open')action('Claim','active');
+ if(r.state==='active'&&(user.name===r.assignee||user.role==='manager'))action('Resolve','resolved');
+ if(r.state==='resolved'&&user.role==='manager')action('Reopen','open');
+ let reload=el('button','Reload','quiet');reload.onclick=()=>openTicket(id);area.append(reload);load();
+ if(innerWidth<760)box.scrollIntoView()
+}
+$('prev').onclick=()=>{page--;load()};$('next').onclick=()=>{page++;load()};
+$('filter').onchange=$('late').onchange=$('search').oninput=()=>load(true);
+$('export').onclick=async()=>{
+ const data=await api('/snapshot'),url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+ const a=el('a','');a.href=url;a.download='queue.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+};
+api('/me').then(show).catch(()=>show(null))
+</script></html>

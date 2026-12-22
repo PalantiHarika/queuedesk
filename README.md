@@ -1,20 +1,32 @@
 # QueueDesk
 
+[Open QueueDesk Â· SLA review on GitHub Pages](https://palantiharika.github.io/queuedesk/)
+
+Export a snapshot from the QueueDesk dashboard to review overdue work by priority. The snapshot excludes titles, comments and usernames.
+
 A FastAPI support queue with priority deadlines, role permissions, version checks and a ticket history.
 
-## Quick start
+## Start the support desk
 
-Install Python 3.11+ and run `python -m pip install -r requirements.txt`. Set DESK_CUSTOMER, DESK_AGENT and DESK_MANAGER to different private passwords in your shell. A role without a configured password cannot sign in. Run `python -m uvicorn desk:app` and open http://localhost:8000/docs. Use Authorize to sign in with the role name in lowercase and its password.
+Use Python 3.11 or newer. From the repository folder run:
 
-1. As customer, POST /tickets with `{"title":"Printer offline","priority":"urgent"}`.
-2. As agent, PATCH /tickets/1 with `{"state":"active","version":1,"note":"Checking connectivity"}` on a fresh database. Resolve with the returned version and a note describing the fix.
-3. A manager can reopen a resolved ticket. Inspect GET /tickets/1/history to see all successful changes.
-4. Filter GET /tickets by state, overdue and page. Each page contains at most 25 tickets, earliest deadline first.
+    python -m pip install -r requirements.txt
+    python desk.py
+    python -m uvicorn desk:app
 
-## Design decisions
+The second command prompts for your initial manager username and password. Run it once. Open http://127.0.0.1:8000, log in and choose **Add account** to create individual agent and customer logins.
 
-Urgent, normal and low deadlines are 4, 24 and 72 elapsed hours from creation in UTC. Reopening keeps the original deadline. A conditional SQL UPDATE checks both the previous state and version, so two simultaneous edits cannot both win. A failed write returns HTTP 409 and creates no audit entry. SQLite commits the change and history event together.
+1. A customer opens a request with a title, description and priority. They see only their own requests and can reply to updates.
+2. An agent claims it with a note. Other agents can reply. Only the assigned agent or a manager can resolve it.
+3. A manager can reopen resolved work. A stale version returns HTTP 409. Reload the conversation to see what changed.
+4. Download **Export snapshot** and open the Pages viewer above for deadline review. Only ticket IDs, priorities, deadlines, states and export time are included.
 
-This is a shared local demonstration queue. Each role has one login and can see every ticket. Use synthetic data. It does not provide tenant isolation or individual accounts. The default database is desk.db. Set DESK_DB to change its location.
+## Storage and access
 
-Run `python -m pytest -q` to exercise roles, deadlines, stale edits and history without a live service.
+SQLite stores requests, events and individual Argon2 password hashes in desk.db. Set DESK_DB to change its location. Role-based access checks also cover history and exports. Sessions expire after eight hours. The browser uses an HTTP-only SameSite cookie. API clients must include X-Desk: 1 on writes. Use /openapi.json for the schema.
+
+Run locally on a trusted machine. Before exposing a shared server, configure HTTPS, DESK_HTTPS=1, rate limiting and database backups. The Pages viewer does not operate a shared server. Legacy tickets without an owner remain visible only to staff.
+
+## Deadlines and consistency
+
+Urgent, normal and low deadlines are 4, 24 and 72 elapsed hours from creation in UTC. Reopening keeps the original deadline. A conditional SQL UPDATE checks the version under a write lock. The history event and change commit together. Run `python -m pytest -q` to check account boundaries, stale edits, assignment and deadlines.

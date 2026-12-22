@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QueueDesk · SLA review · Harika Palanti</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f7;color:#132731;font:16px/1.55 system-ui}main,header,footer{width:min(1100px,92%);margin:auto}header,footer{display:flex;justify-content:space-between;gap:15px;padding:24px 0;border-bottom:1px solid #cad3d8}footer{border:0;flex-wrap:wrap;font-size:14px}a{color:#005852;text-underline-offset:4px}header b{letter-spacing:-.04em;font-size:20px}h1{margin:42px 0 14px;letter-spacing:-.05em;font-size:clamp(34px,5vw,62px);line-height:1.08}p{max-width:70ch;color:#435663}h2{margin:0 0 15px;font-size:22px}section{background:white;padding:clamp(14px,3vw,30px);border:1px solid #d8dfe1;border-radius:14px;margin:18px 0;min-width:0}label,button,input,select,textarea{font:inherit;max-width:100%}input,select,button,textarea{border:1px solid #b0c0c5;padding:9px 14px;border-radius:8px;background:white;min-height:44px}button{background:#076556;color:white;border-color:transparent;font-weight:600;cursor:pointer}button:hover{background:#09433e}button:disabled{opacity:.5;cursor:default}button.alt{background:#e2eee9;color:#125443}button.alt:hover{background:#c6e4d9}.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}label{font-size:14px;font-weight:600}label input,label select{display:block;margin-top:4px;font-size:16px;font-weight:400}textarea{display:block;width:100%;font:15px/1.6 monospace;margin-bottom:16px;min-height:165px}#error{color:#aa2c19;white-space:pre-wrap}#error:empty{display:none}.scroll{overflow:auto;max-height:480px}table{width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}td,th{padding:12px 14px;border-bottom:1px solid #e1e7e9;white-space:nowrap}th{position:sticky;top:0;background:#edf3f3;font-size:14px}#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));margin:22px 0;gap:14px}#stats div{padding:10px 16px;border-left:3px solid #14826a;background:#e4efec;font-size:14px}#stats b{display:block;font-size:29px;letter-spacing:-.04em}small{display:block;margin:10px 0;color:#455969}#note{overflow-wrap:anywhere}progress{accent-color:#08745c} @media(max-width:580px){.row>*{width:100%}input,select{width:100%}header{font-size:14px}}
+</style>
+<header><b>Harika Palanti</b><a href="https://github.com/PalantiHarika/queuedesk">Source on GitHub ↗</a></header>
+<main><h1>QueueDesk · SLA review</h1><p>Export a snapshot from the QueueDesk dashboard to review overdue work by priority. The snapshot excludes titles, comments and usernames.</p>
+
+<section><div class="row"><label>Queue snapshot<input type="file" id="file" accept=".json"></label><label>Show<select id="filter"><option>All</option><option>Overdue</option><option>Due in 4 hours</option><option>Resolved</option></select></label><button id="demo">Try sample</button><button class="alt" id="save">Export visible rows</button></div></section>
+
+<p id="error" role="alert"></p><div id="stats"></div><section id="result"><h2 id="heading">Results</h2><p id="note" aria-live="polite"></p><div class="scroll" id="table"></div></section></main>
+<footer><a href="https://palantiharika.github.io/">Portfolio</a>Files are processed in this browser. No server upload.</footer>
+
+<script>
+const $=id=>document.getElementById(id), node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+function stats(items){$('stats').replaceChildren();for(const [label,value] of Object.entries(items)){const d=node('div',label);d.append(node('b',value));$('stats').append(d)}}
+function table(labels,rows){const t=node('table',''),tr=t.createTHead().insertRow();for(const label of labels)tr.append(node('th',label));const body=t.createTBody();for(const row of rows){const r=body.insertRow();for(const value of row){const c=r.insertCell();if(value instanceof Node)c.append(value);else c.textContent=value}}$('table').replaceChildren(t)}
+function check(ok,message){if(!ok)throw Error(message)}
+function download(name,text){let u=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));const a=node('a','');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function showError(e){$('error').textContent=e.message;$('table').replaceChildren();stats({});$('note').textContent='Check the input and try again.'}
+window.onerror=(m,s,l,c,e)=>showError(e||Error(m));window.onunhandledrejection=e=>showError(e.reason);
+async function read(input){const f=input.files[0];check(f&&f.size<=5*1024*1024,'Select a file up to 5 MB.');return f.text()}
+function csv(text,fields){const p=Papa.parse(text.trim(),{skipEmptyLines:true,delimiter:','});check(!p.errors.length&&p.data.length>1&&p.data.shift().join(',')===fields,'Expected '+fields+' and at least one data row.');return p.data}
+const validDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&!d.startsWith('0000')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+
+let snapshot,visible=[];
+function render(){
+ $('error').textContent='';const t=Date.parse(snapshot.generated);check(Number.isFinite(t)&&Array.isArray(snapshot.tickets),'Choose a QueueDesk JSON snapshot.');
+ const rows=snapshot.tickets.map(r=>{
+ check(Number.isSafeInteger(r.id)&&['open','resolved','active'].includes(r.state)&&['low','urgent','normal'].includes(r.priority)&&Number.isFinite(Date.parse(r.due)),'Invalid ticket record.');
+ const hours=(Date.parse(r.due)-t)/3600000;
+ return [r.id,r.state,r.priority,new Date(r.due).toISOString(),r.state==='resolved'?'Resolved':hours<0?'Overdue':hours<=4?'Due in 4 hours':'On track']
+ }).sort((a,b)=>a[3].localeCompare(b[3]));
+ visible=rows.filter(r=>$('filter').value==='All'||r[4]===$('filter').value);
+ stats({'Total':rows.length,'Overdue':rows.filter(r=>r[4]==='Overdue').length,'Due in 4 hours':rows.filter(r=>r[4]==='Due in 4 hours').length,'Resolved':rows.filter(r=>r[4]==='Resolved').length});
+ $('heading').textContent='Deadlines';$('note').textContent=visible.length+' shown at '+new Date(t).toLocaleString()+'. '+(snapshot.sample?'Sample data.':'');
+ table(['Request','State','Priority','Due (UTC)','Status'],visible)
+}
+$('file').onchange=async()=>{visible=[];snapshot=null;const data=JSON.parse(await read($('file')));snapshot=data;render()};
+$('filter').onchange=render;$('save').onclick=()=>{check(visible.length,'No rows to export');download('deadlines.csv',['id,state,priority,due,status',...visible.map(r=>r.join(','))].join('\n'))};
+$('demo').onclick=()=>{const t=Date.now();snapshot={sample:true,generated:new Date(t).toISOString(),tickets:[-2,1,3,5,8,24].map((h,i)=>({id:240+i,state:['active','open','resolved'][i%3],priority:['urgent','normal','low'][i%3],due:new Date(t+h*3600000).toISOString()}))};$('filter').value='All';render()};$('demo').click()
+</script></html>
