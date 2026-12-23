@@ -1,6 +1,10 @@
+![QueueDesk](docs/banner.svg)
+
 # QueueDesk
 
-[Open QueueDesk Â· SLA review on GitHub Pages](https://palantiharika.github.io/queuedesk/)
+**[Open the live tool](https://palantiharika.github.io/queuedesk/)** · [Portfolio](https://palantiharika.github.io/ai/)
+
+[Open QueueDesk · SLA review on GitHub Pages](https://palantiharika.github.io/queuedesk/)
 
 Export a snapshot from the QueueDesk dashboard to review overdue work by priority. The snapshot excludes titles, comments and usernames.
 
